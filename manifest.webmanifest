@@ -1,0 +1,18 @@
+{
+  "name": "PDF Convert",
+  "short_name": "PDF Convert",
+  "description": "Convert, compress, flatten and export PDFs — change PDF version, rasterize pages, and edit metadata. Free, private, works offline.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f7f3ec",
+  "theme_color": "#d9482b",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
