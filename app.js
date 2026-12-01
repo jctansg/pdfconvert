@@ -42,14 +42,21 @@ applyStaticI18n();
   let files = [];
   let uid = 0; // counter so every uploaded file gets a unique id
 
-  // Show a small notification that disappears after ~3 seconds.
+  /**
+   * Show a small notification toast that auto-hides after ~3s.
+   * @param {string} msg - message text (already translated via t())
+   */
   function showToast(msg) {
     toast.textContent = msg;
     toast.classList.add('show');
     clearTimeout(toast._t); // cancel any toast timer already running
     toast._t = setTimeout(() => toast.classList.remove('show'), 3200);
   }
-  // Show/hide the "working…" status pill, optionally updating its text.
+  /**
+   * Show/hide the "working…" status pill.
+   * @param {boolean} on - whether the pill is visible
+   * @param {string} [text] - optional new status text; ignored when falsy
+   */
   function setStatus(on, text) {
     status.classList.toggle('visible', on);
     if (text) statusText.textContent = text;
@@ -70,7 +77,11 @@ applyStaticI18n();
   ['dragleave', 'drop'].forEach(ev => dropzone.addEventListener(ev, e => { e.preventDefault(); dropzone.classList.remove('dragover'); }));
   dropzone.addEventListener('drop', e => { addFiles(e.dataTransfer.files); });
 
-  // Take a list of dropped/picked files, keep only PDFs, and load each one.
+  /**
+   * Filter a dropped/picked file list to PDFs and load each one.
+   * @param {FileList|File[]} fileList - files from input or drop event
+   * @returns {Promise<void>} resolves after all files are loaded and UI is redrawn
+   */
   async function addFiles(fileList) {
     const pdfs = [...fileList].filter(f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name));
     if (!pdfs.length) { showToast(t('toast.noPdfs')); return; }
@@ -79,14 +90,25 @@ applyStaticI18n();
     renderAll(); // redraw the page list once everything is loaded
   }
 
-  // Helper: pull the first capture group out of a regex match, or null.
+  /**
+   * Extract the first capture group of a regex match against an XMP string.
+   * @param {string} xmp - raw XMP metadata XML
+   * @param {RegExp} re - regex whose first group holds the value
+   * @returns {string|null} trimmed captured value, or null on no match
+   */
   function xmpGet(xmp, re) {
     const m = String(xmp).match(re);
     return m ? m[1].trim() : null;
   }
 
-  // Detect declared PDF version (header) and standard (XMP metadata).
-  // Note: XMP is self-declared — a file claiming PDF/A may not be conformant.
+  /**
+   * Detect a PDF's declared version (from the %PDF-x.y header) and claimed
+   * standard (from XMP metadata: PDF/A, PDF/X, PDF/UA, PDF/VT, PDF/E).
+   * XMP is self-declared — a file claiming PDF/A may not be conformant.
+   * @param {ArrayBuffer} buf - raw PDF bytes (first KB is read for the header)
+   * @param {PDFDocumentProxy} pdfDoc - PDF.js document for getMetadata()
+   * @returns {Promise<{version:string|null, standard:string|null}>}
+   */
   async function detectPdfInfo(buf, pdfDoc) {
     const info = { version: null, standard: null };
     try {
@@ -122,8 +144,13 @@ applyStaticI18n();
     return info;
   }
 
-  // Load one PDF file: parse it with BOTH libraries (pdf-lib for editing,
-  // PDF.js for rendering), detect its version/standard, and store it.
+  /**
+   * Load one PDF file: parse it with BOTH libraries (pdf-lib for editing,
+   * PDF.js for rendering), detect its version/standard, and push it onto
+   * the `files` array. Failures show a toast instead of throwing.
+   * @param {File} file - user-supplied PDF file
+   * @returns {Promise<void>}
+   */
   async function loadFile(file) {
     setStatus(true, t('status.loading', { name: file.name }));
     try {
@@ -146,8 +173,11 @@ applyStaticI18n();
   }
 
   /* ---------- Rendering ---------- */
-  // Rebuild the whole file list UI from scratch whenever files change.
-  // (Simple approach: wipe and recreate — fine for the small lists we handle.)
+  /**
+   * Rebuild the whole file-list UI from scratch whenever `files` changes.
+   * Simple wipe-and-recreate approach — fine for the small lists handled.
+   * @returns {void}
+   */
   function renderAll() {
     const hasFiles = files.length > 0;
     toolbar.classList.toggle('visible', hasFiles);
@@ -182,12 +212,22 @@ applyStaticI18n();
     downloadBtn.disabled = !hasFiles; // can't export with nothing loaded
   }
 
-  // Escape user-controlled text before inserting it into HTML,
-  // so a filename like "<img onerror=…>.pdf" can't inject markup.
+  /**
+   * Escape user-controlled text before inserting it into HTML,
+   * so a filename like "<img onerror=…>.pdf" can't inject markup.
+   * @param {string} s - raw text (e.g. file name)
+   * @returns {string} HTML-safe string
+   */
   function escapeHtml(s) { return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
   /* ---------- Export ---------- */
-  // Recompress embedded JPEG image XObjects in place; text/vectors untouched.
+  /**
+   * Recompress embedded JPEG image XObjects in place; text/vectors untouched.
+   * Mutates `libDoc` (stream contents + image dict entries are rewritten).
+   * @param {PDFDocument} libDoc - pdf-lib document to modify
+   * @param {{done:number, skipped:number, errors:number, saved:number}} stats - accumulator updated in place (counts + bytes saved)
+   * @returns {Promise<void>}
+   */
   async function compressDocImages(libDoc, stats) {
     const MAX_DIM = 1600, QUALITY = 0.85, MIN_BYTES = 20000;
     const { PDFRawStream, PDFName, PDFNumber } = PDFLib;
@@ -246,8 +286,13 @@ applyStaticI18n();
     }
   }
 
-  // Export path #1: "lossless" copy — pdf-lib copies page objects as-is,
-  // so text stays sharp vector data. Used for version change, PDF/A, flatten.
+  /**
+   * Export path #1: "lossless" copy — pdf-lib copies page objects as-is,
+   * so text stays sharp vector data. Used for version change, PDF/A, flatten.
+   * @param {object[]} fileList - entries from `files` ({libDoc, entries, ...})
+   * @param {{flatten:boolean, pdfa:string}} opts - flatten form fields; pdfa is 'none' or a level like 'a2'
+   * @returns {Promise<Uint8Array>} serialized PDF bytes
+   */
   async function exportLossless(fileList, { flatten, pdfa }) {
     const out = await PDFDocument.create(); // brand-new empty PDF
     out.setProducer('pdf-toolkit (pdf-lib)');
@@ -275,14 +320,23 @@ applyStaticI18n();
     return out.save({ useObjectStreams: true });
   }
 
-  // Export path #2: "raster" — render every page to a canvas image and
-  // rebuild the PDF with jsPDF. Everything becomes a picture (bigger, but
-  // maximum compatibility).
+  /**
+   * Export path #2: "raster" — render every selected page to a canvas image
+   * via PDF.js and rebuild the PDF with jsPDF. Everything becomes a picture
+   * (bigger, but maximum compatibility).
+   * @param {object[]} fileList - entries from `files` ({pdfDoc, entries, ...})
+   * @param {{dpi:number, pdfa:string}} opts - render DPI (150/300); pdfa 'none' or a level
+   * @returns {Promise<Uint8Array>} serialized PDF bytes
+   */
   async function exportRaster(fileList, { dpi, pdfa }) {
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF({ unit: 'pt', compress: true });
     // remove the default blank A4 page; we add correctly-sized pages below
     if (typeof doc.deletePage === 'function') {
+      /**
+       * Current page count of the jsPDF doc — API name differs across jsPDF versions.
+       * @returns {number}
+       */
       const nPages = () => (doc.getNumberOfPages ? doc.getNumberOfPages() : doc.internal.getNumberOfPages());
       while (nPages() > 0) doc.deletePage(1);
     }
@@ -320,9 +374,14 @@ applyStaticI18n();
     return new Uint8Array(ab);
   }
 
-  // Rewrite the "%PDF-x.y" header comment to the requested version.
-  // Heads up: this only changes the label — it does not convert the file's
-  // internal structure to actually match that version.
+  /**
+   * Rewrite the "%PDF-x.y" header comment to the requested version.
+   * Heads up: this only changes the label — it does not convert the file's
+   * internal structure to actually match that version.
+   * @param {Uint8Array} bytes - serialized PDF bytes
+   * @param {string} version - target version digits, e.g. '1.7'
+   * @returns {Uint8Array} bytes with the header patched, or the original bytes
+   */
   function patchVersion(bytes, version) {
     const head = new TextDecoder('latin1').decode(bytes.slice(0, 32));
     const m = head.match(/%PDF-(\d\.\d)/);
@@ -349,8 +408,11 @@ applyStaticI18n();
     return out;
   }
 
-  // Main "Download" handler: read the toolbar settings, convert each file,
-  // then save one PDF (or a zip of several).
+  /**
+   * "Download" click handler: read toolbar settings, convert each loaded
+   * file (raster or lossless path), then save one PDF or a zip of several.
+   * @returns {Promise<void>}
+   */
   downloadBtn.addEventListener('click', async () => {
     const version = document.getElementById('versionSel').value;
     const pdfa = document.getElementById('pdfaSel').value;
@@ -385,7 +447,12 @@ applyStaticI18n();
         results.push({ name: f.name.replace(/\.pdf$/i, '') + '-edited.pdf', bytes });
       }
 
-      // Helper: trigger a browser download from raw bytes.
+      /**
+       * Trigger a browser download of raw bytes via a temporary object URL.
+       * @param {Blob} blob - payload to save
+       * @param {string} filename - download filename
+       * @returns {void}
+       */
       const saveBlob = (blob, filename) => {
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
@@ -426,7 +493,10 @@ applyStaticI18n();
   // --- Light/dark theme toggle ---
   const themeToggle = document.getElementById('themeToggle');
 
-  // Keep the button's label/tooltip in sync with the current theme.
+  /**
+   * Keep the theme toggle's aria-label/title in sync with the current theme.
+   * @returns {void}
+   */
   function syncThemeLabel() {
     const dark = document.documentElement.dataset.theme === 'dark';
     themeToggle.setAttribute('aria-label', dark ? t('theme.toLight') : t('theme.toDark'));
@@ -456,6 +526,11 @@ applyStaticI18n();
     const langFull = langBtn.querySelector('.lang-full');
     const langCode = langBtn.querySelector('.lang-code');
     const curFile = location.pathname.split('/').pop() || 'index.html';
+    /**
+     * Highlight the menu item matching the current HTML file and mirror its
+     * full name / short code onto the button face.
+     * @returns {void}
+     */
     const markLang = () => {
       langItems.forEach(li => {
         const on = li.dataset.value === curFile;
@@ -463,6 +538,10 @@ applyStaticI18n();
         if (on) { langFull.textContent = li.dataset.full; langCode.textContent = li.dataset.code; }
       });
     };
+    /**
+     * Close the language menu and reset the button's aria-expanded state.
+     * @returns {void}
+     */
     const closeLang = () => { langMenu.hidden = true; langBtn.setAttribute('aria-expanded', 'false'); };
     markLang();
     langBtn.addEventListener('click', e => {
@@ -499,6 +578,10 @@ applyStaticI18n();
   const contactStatus = document.getElementById('contactStatus');
   const cfSend = document.getElementById('cfSend');
 
+  /**
+   * Hide the contact sheet dialog, if it exists.
+   * @returns {void}
+   */
   function closeContact(){ if (contactSheet) contactSheet.hidden = true; }
   contactBtns.forEach(btn => btn.addEventListener('click', () => {
     if (!contactSheet) return;
@@ -510,9 +593,21 @@ applyStaticI18n();
   document.querySelectorAll('[data-close-contact]').forEach(el => el.addEventListener('click', closeContact));
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && contactSheet && !contactSheet.hidden) closeContact(); });
 
+  /**
+   * Contact form submit: validate name/email/message client-side, POST to the
+   * contact endpoint (with a honeypot field bots fill), show result, close on success.
+   * @param {Event} ev - submit event (preventDefault is called)
+   * @returns {Promise<void>}
+   */
   if (contactForm) contactForm.addEventListener('submit', async ev => {
     ev.preventDefault();
     if (cfSend.disabled) return;
+    /**
+     * Render a status line inside the sheet.
+     * @param {string} msg - translated message
+     * @param {boolean} ok - true for success styling, false for error
+     * @returns {void}
+     */
     const status = (msg, ok) => {
       contactStatus.hidden = false;
       contactStatus.textContent = msg;
