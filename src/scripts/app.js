@@ -10,9 +10,8 @@
  * via CDN <script> tags (PDFLib, pdfjsLib, jspdf, JSZip).
  */
 
-import { t, applyStaticI18n } from './i18n.js';
+import { t } from '../lib/i18n.js';
 
-applyStaticI18n();
 
 (function () {
   'use strict';
@@ -525,7 +524,7 @@ applyStaticI18n();
     const langItems = [...langMenu.querySelectorAll('li')];
     const langFull = langBtn.querySelector('.lang-full');
     const langCode = langBtn.querySelector('.lang-code');
-    const curFile = location.pathname.split('/').pop() || 'index.html';
+    const curLang = document.documentElement.dataset.lang || 'en';
     /**
      * Highlight the menu item matching the current HTML file and mirror its
      * full name / short code onto the button face.
@@ -533,7 +532,7 @@ applyStaticI18n();
      */
     const markLang = () => {
       langItems.forEach(li => {
-        const on = li.dataset.value === curFile;
+        const on = li.dataset.lang === curLang;
         li.setAttribute('aria-selected', on ? 'true' : 'false');
         if (on) { langFull.textContent = li.dataset.full; langCode.textContent = li.dataset.code; }
       });

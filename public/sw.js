@@ -1,7 +1,7 @@
 /*
  * Service worker — PDF Convert PWA
  * Cache-first for CDN assets, network-first for same-origin files.
- * Cache name: pdf-convert-v1.
+ * Cache name: pdf-convert-v2.
  * CDN hosts allowed: cdn.jsdelivr.net, fonts.googleapis.com, fonts.gstatic.com.
  */
 
@@ -10,7 +10,7 @@
 // the page itself plus CDN-hosted libraries — is in the Cache API, so the
 // app keeps working with no internet connection.
 
-const CACHE = 'pdf-convert-v1';
+const CACHE = 'pdf-convert-v2';
 
 // Origins we treat as immutable CDN assets (versioned URLs, safe to cache
 // aggressively). Covers jsDelivr and Google Fonts.
